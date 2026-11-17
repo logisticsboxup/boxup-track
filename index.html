@@ -71,6 +71,12 @@ a{color:inherit}
 .kp button.on{border-color:var(--g)}
 .kp b{display:block;font:800 28px Inter,Arial}
 .kp span{font-size:12.5px;color:var(--mu);font-weight:600}
+.dp{margin:0 0 16px}.dp h3{font:700 12px Inter,Arial;letter-spacing:1.2px;color:var(--mu);margin:0 0 8px}
+.dpl{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:thin}
+.dpl button{flex:0 0 auto;min-width:168px;background:#fff;border:2px solid transparent;border-radius:12px;padding:10px 14px;text-align:left;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.dpl button.on{border-color:var(--g);background:#f3f8f4}
+.dpl b{display:block;font:800 15px Inter,Arial}.dpl small{display:block;font-size:12px;color:var(--mu);margin-top:2px}
+.dpl .pg{display:flex;height:5px;border-radius:3px;overflow:hidden;background:#eee;margin-top:8px}.dpl .pg i{display:block}
 .bar{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .bar h2{margin:0;font-size:19px;flex:1}
 .btn{border:1px solid var(--ln);background:#fff;border-radius:9px;padding:9px 14px;font-weight:700;font-size:13.5px}
@@ -243,7 +249,7 @@ async function refresh(k, force){
 }
 function stamp(){ const u = $('#upd'), k = CUR; if (u && META[k] && META[k].at) u.textContent = 'Updated ' + fmtT(new Date(META[k].at)); }
 let CUR = '', VIEW = '';
-function redraw(k){ if (k !== CUR) return; if (VIEW === 'home') { kpis(k); table(k); stamp(); } else if (VIEW === 'ship') route(true); }
+function redraw(k){ if (k !== CUR) return; if (VIEW === 'home') { disps(k); kpis(k); table(k); stamp(); } else if (VIEW === 'ship') route(true); }
 setInterval(() => { if (CUR && !document.hidden) refresh(CUR); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && CUR) refresh(CUR); });
 
@@ -319,7 +325,18 @@ function bindNav(key){
 }
 
 /* ---------- company home ---------- */
-let FILTER = 'all', PAGE = 0;
+let FILTER = 'all', PAGE = 0, DISP = 'all';
+// one dispatch = one order number sent out on one day (4729 sent on 06 Nov and again on 14 Nov are two dispatches)
+const baseOf = o => { const id = String(o.id || '').trim(), m = id.match(/^EST-?\d+/i); return m ? m[0].toUpperCase() : (id.split('-')[0] || id || 'Other'); };
+const dayOf = o => { if (!o.at) return ''; const d = new Date(o.at); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const dispOf = o => dayOf(o) + '|' + baseOf(o);
+function dispList(key){
+  const g = {};
+  L_(key).forEach(o => { const k = dispOf(o); (g[k] = g[k] || { k, b:baseOf(o), at:o.at || 0, L:[] }).L.push(o); });
+  return Object.values(g).sort((a, b) => (b.at || 0) - (a.at || 0) || String(b.b).localeCompare(String(a.b)));
+}
+const inDisp = o => DISP === 'all' || dispOf(o) === DISP;
+const LD_ = k => L_(k).filter(inDisp);
 const L_ = k => DATA[k] || [];
 const awbsOf = o => (o.awbs && o.awbs.length) ? o.awbs : [];
 const keyOf = o => awbsOf(o)[0] || o.id;
@@ -332,6 +349,7 @@ function homePage(key){
     <form class="srch" id="sf"><input id="q" placeholder="Enter AWB, order ID or recipient name" autocomplete="off"><button>Track</button><div class="sug" id="sug" hidden></div></form></div>
     <button class="vbtn" id="vb">❚❚ Pause video</button></div>
   <div class="wrap">
+    <div class="dp" id="dp"></div>
     <div class="kp" id="kp"></div>
     <div class="bar"><h2 id="lt"></h2><span class="upd" id="upd"></span><button class="btn" id="rf" title="Check for new updates">↻</button><button class="btn d" id="dl">⬇ Download report</button></div>
     <div class="tbl" id="tbl"></div>
@@ -343,6 +361,7 @@ function homePage(key){
   $('#vb').onclick = () => { if (v.paused) { v.play(); vb.play(); $('#vb').textContent = '❚❚ Pause video'; } else { v.pause(); vb.pause(); $('#vb').textContent = '▶ Play video'; } };
   $('#kp').onclick = e => { const b = e.target.closest('button'); if (!b) return; FILTER = FILTER === b.dataset.f ? 'all' : b.dataset.f; PAGE = 0; kpis(key); table(key); };
   $('#dl').onclick = () => report(key);
+  $('#dp').onclick = e => { const b = e.target.closest('button'); if (!b) return; DISP = b.dataset.d; FILTER = 'all'; PAGE = 0; disps(key); kpis(key); table(key); };
   $('#rf').onclick = () => { toast('Checking for updates…'); refresh(key, true); };
   const find = q => { q = q.trim().toLowerCase(); if (!q) return []; return L_(key).filter(o => awbsOf(o).some(a => a.toLowerCase().includes(q)) || o.id.toLowerCase().includes(q) || String(o.name).toLowerCase().includes(q)).slice(0, 6); };
   $('#q').oninput = () => { const r = find($('#q').value), s = $('#sug');
@@ -350,10 +369,22 @@ function homePage(key){
   $('#sug').onclick = e => { const d = e.target.closest('[data-k]'); if (d) location.hash = '#/' + key + '/' + encodeURIComponent(d.dataset.k); };
   $('#sf').onsubmit = e => { e.preventDefault(); const r = find($('#q').value); if (r.length) location.hash = '#/' + key + '/' + encodeURIComponent(keyOf(r[0])); else toast('No order with “' + esc($('#q').value) + '” for ' + esc(nm)); };
   document.onclick = e => { if (!e.target.closest('.srch') && $('#sug')) $('#sug').hidden = true; };
-  kpis(key); table(key); stamp();
+  disps(key); kpis(key); table(key); stamp();
+}
+function disps(key){
+  const D = dispList(key), el = $('#dp'); if (!el) return;
+  if (D.length < 2) { el.innerHTML = ''; DISP = 'all'; return; }
+  if (DISP !== 'all' && !D.some(d => d.k === DISP)) DISP = 'all';
+  const bar = L => { const n = L.length || 1, c = s => L.filter(o => o.st === s).length;
+    return `<span class="pg"><i style="width:${c('delivered')/n*100}%;background:#1e7b3c"></i><i style="width:${c('ofd')/n*100}%;background:#e0a200"></i><i style="width:${c('transit')/n*100}%;background:#4a8bd0"></i><i style="width:${c('rto')/n*100}%;background:#b3261e"></i></span>`; };
+  const dd = d => d.at ? fmtDT(new Date(d.at)) : 'Date not set';
+  const all = L_(key), dl = all.filter(o => o.st === 'delivered').length;
+  el.innerHTML = `<h3>DISPATCHES · ${D.length}</h3><div class="dpl">
+    <button data-d="all" class="${DISP === 'all' ? 'on' : ''}"><b>All dispatches</b><small>${all.length} orders · ${dl} delivered</small>${bar(all)}</button>` +
+    D.map(d => `<button data-d="${esc(d.k)}" class="${DISP === d.k ? 'on' : ''}"><b>Order ${esc(d.b)}</b><small>Dispatched ${esc(dd(d))}</small><small>${d.L.length} order${d.L.length > 1 ? 's' : ''} · ${d.L.filter(o => o.st === 'delivered').length} delivered</small>${bar(d.L)}</button>`).join('') + `</div>`;
 }
 function kpis(key){
-  const L = L_(key), cnt = s => L.filter(o => o.st === s).length;
+  const L = LD_(key), cnt = s => L.filter(o => o.st === s).length;
   $('#kp').innerHTML = `<button data-f="all"><b>${L.length}</b><span>Total orders</span></button>
       <button data-f="booked"><b style="color:#555">${cnt('booked')}</b><span>Booked</span></button>
       <button data-f="transit"><b style="color:#1d5c96">${cnt('transit')}</b><span>In transit</span></button>
@@ -361,10 +392,10 @@ function kpis(key){
       <button data-f="delivered"><b style="color:#1e7b3c">${cnt('delivered')}</b><span>Delivered</span></button>`;
 }
 function table(key){
-  const L = L_(key).filter(o => FILTER === 'all' || o.st === FILTER), per = 20, pages = Math.max(1, Math.ceil(L.length / per));
+  const L = LD_(key).filter(o => FILTER === 'all' || o.st === FILTER), per = 20, pages = Math.max(1, Math.ceil(L.length / per));
   if (PAGE >= pages) PAGE = pages - 1;
   document.querySelectorAll('#kp button').forEach(b => b.classList.toggle('on', b.dataset.f === FILTER && FILTER !== 'all'));
-  $('#lt').textContent = (FILTER === 'all' ? 'All orders' : ST_TXT[FILTER]) + ' · ' + L.length;
+  $('#lt').textContent = (DISP === 'all' ? '' : 'Order ' + DISP.split('|')[1] + ' · ' + fmt(new Date(DISP.split('|')[0])) + ' · ') + (FILTER === 'all' ? 'All orders' : ST_TXT[FILTER]) + ' · ' + L.length;
   const rows = L.slice(PAGE * per, PAGE * per + per).map(o => `<div class="tr row" data-k="${esc(keyOf(o))}"><span>${esc(o.id)}</span><span>${esc(awbsOf(o).join(', ') || '—')}</span><span>${esc(o.name)}</span><span>${esc(o.city)}</span><span>${esc(whenD(o.at, o.atx))}</span><span><i class="st s-${o.st}">${ST_TXT[o.st]}</i></span><span class="lnk">View tracking →</span></div>`).join('');
   $('#tbl').innerHTML = `<div class="tr th"><span>ORDER ID</span><span>AWB</span><span>RECIPIENT</span><span>CITY</span><span>BOOKED</span><span>STATUS</span><span></span></div>` + (rows || `<div class="empty">${L_(key).length ? 'No orders here.' : 'No orders yet. They appear here as soon as BoxUp prints the labels.'}</div>`) +
     (pages > 1 ? `<div class="pager"><button id="pp" ${PAGE ? '' : 'disabled'}>‹ Back</button><span style="align-self:center;font-size:13px;color:#777">Page ${PAGE + 1} of ${pages}</span><button id="pn" ${PAGE < pages - 1 ? '' : 'disabled'}>Next ›</button></div>` : '');
@@ -374,14 +405,14 @@ function table(key){
   };
 }
 function report(key){
-  const L = L_(key); if (!L.length) { toast('No orders to download yet'); return; }
+  const L = LD_(key); if (!L.length) { toast('No orders to download yet'); return; }
   const rows = [['Order ID','AWB','Courier','Recipient','City','State','Pincode','Boxes','Booked','Status','Last update']].concat(L.map(o => {
     const last = (o.ev || []).filter(e => e.t).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
     return [o.id, awbsOf(o).join(', '), courier(o.cr)[0], o.name, o.city, o.state, o.pin, o.boxes, when(o.at, o.atx), ST_TXT[o.st], last ? last.t + (!last.nt && (last.at || last.x) ? ' · ' + when(last.at, last.x) : '') : ''];
   }));
   const csv = rows.map(r => r.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type:'text/csv' }));
-  a.download = coName(key) + ' orders - BoxUp ' + new Date().toISOString().slice(0, 10) + '.csv'; a.click();
+  a.download = coName(key) + (DISP === 'all' ? '' : ' order ' + DISP.split('|')[1] + ' ' + DISP.split('|')[0]) + ' orders - BoxUp ' + new Date().toISOString().slice(0, 10) + '.csv'; a.click();
   toast('Report downloaded');
 }
 
