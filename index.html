@@ -66,6 +66,7 @@ td.aw{white-space:nowrap}td.nm{white-space:normal;min-width:120px}td.aw small{di
   .det{position:fixed;inset:0;z-index:40;border-radius:0;overflow:auto}.det .x2{display:block}
   .main .det[data-open="0"]{display:none}
 }
+.veh{border:1px solid #cfe3d5;background:#f3faf5;border-radius:12px;padding:10px 12px;margin-top:12px}.veh .vh{font-weight:800;color:#16311f;font-size:13px;margin-bottom:4px}.veh .vr{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:2px 0}.veh .vr span{color:#6b716c}.veh .vno{font-family:ui-monospace,Consolas,monospace;background:#fff8d6;border:1px solid #e9d68a;border-radius:5px;padding:1px 6px}.veh a{color:#0b4f8a;font-weight:700}
 </style>
 </head>
 <body>
@@ -215,6 +216,14 @@ function table(){
   $('#fo').textContent = L.length === ORD.length ? `${ORD.length} order${ORD.length === 1 ? '' : 's'}` : `Showing ${L.length} of ${ORD.length}` + (FILTER !== 'all' ? ' · press the card again or ✕ to see all orders' : '');
   detail(false);
 }
+function vehBox(o){
+  if (!/porter|in.?house|store/i.test(o.cr || '') || o.st === 'delivered' || !(o.veh || o.drv || o.dph || o.por)) return '';
+  const ph = String(o.dph || '').replace(/\D/g, '').slice(-10), por = /porter/i.test(o.cr || '');
+  return `<div class="veh"><div class="vh">\u{1F69A} ${por ? 'Porter' : 'Vehicle'} on the way</div>
+    ${o.veh ? `<div class="vr"><span>Vehicle</span><b class="vno">${esc(o.veh)}</b></div>` : ''}
+    ${o.drv || ph ? `<div class="vr"><span>Driver</span><b>${esc(o.drv || '')}${o.drv && ph ? ' · ' : ''}${ph ? `<a href="tel:${ph}">${ph.replace(/(\d{5})(\d{5})/, '$1 $2')}</a>` : ''}</b></div>` : ''}
+    ${o.peta ? `<div class="vr"><span>Estimated arrival</span><b>${esc(o.peta)}</b></div>` : ''}</div>`;
+}
 function detail(open){
   const box = $('#det'), o = ORD.find(x => keyOf(x) === SEL);
   if (!o) { box.innerHTML = '<div class="m" style="padding:20px 0;text-align:center">Click an order to see where it is.</div>'; return; }
@@ -229,6 +238,7 @@ function detail(open){
     <div class="m">${esc([o.city, o.state, o.pin].filter(String).join(', '))}</div>
     <div class="m" style="margin-top:4px">${esc(courier(o.cr))}${awbs(o).length ? ' · AWB ' + esc(awbs(o).join(', ')) + '<button class="cp" id="cp" title="Copy AWB">⧉</button>' : ''}</div>
     <div style="margin-top:12px"><span class="st ${s[1]}">${s[0]}</span> <span class="m">&nbsp;${esc(sub)}</span></div>
+    ${vehBox(o)}
     <div class="tl">${ev.map(line).join('')}${o.st !== 'delivered' ? '<div class="n">Delivered<small>Proof of delivery shows here</small></div>' : ''}</div>
     <div class="pod"><b>Proof of delivery</b>${pods.length ? `<div class="pods">${pods.map(id => `<a href="https://drive.google.com/file/d/${esc(id)}/view" target="_blank" rel="noopener"><img src="https://drive.google.com/thumbnail?id=${esc(id)}&sz=w400" alt="Proof of delivery" loading="lazy"></a>`).join('')}</div>`
       : `<div class="m">${o.st === 'delivered' ? 'The photo appears here when the courier uploads it.' : 'Photo and signature appear here once delivered.'}</div>`}</div>`;
