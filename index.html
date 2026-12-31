@@ -67,6 +67,7 @@ td.aw{white-space:nowrap}td.nm{white-space:normal;min-width:120px}td.aw small{di
   .main .det[data-open="0"]{display:none}
 }
 .veh{border:1px solid #cfe3d5;background:#f3faf5;border-radius:12px;padding:10px 12px;margin-top:12px}.veh .vh{font-weight:800;color:#16311f;font-size:13px;margin-bottom:4px}.veh .vr{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:2px 0}.veh .vr span{color:#6b716c}.veh .vno{font-family:ui-monospace,Consolas,monospace;background:#fff8d6;border:1px solid #e9d68a;border-radius:5px;padding:1px 6px}.veh a{color:#0b4f8a;font-weight:700}
+.shp{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 12px;font-size:16px}.shp span{background:#e3f4e7;color:#1e7b3c;border-radius:20px;padding:4px 12px;font-weight:700;font-size:13px}
 </style>
 </head>
 <body>
@@ -91,8 +92,11 @@ function toast(h){ const t = $('#toast'); t.textContent = h; t.hidden = false; c
 const SKEY = 'boxup.track.v1';
 const store = { get(){ try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch(e){ return {}; } }, set(v){ try { localStorage.setItem(SKEY, JSON.stringify(v)); } catch(e){} } };
 function codeFromLink(){ return String(new URLSearchParams(location.search).get('k') || '').replace(/[\s-]+/g, '').toUpperCase(); }
-let CODE = codeFromLink();
-if (CODE.length !== 9) { const s = Object.values(store.get()).filter(v => v && v.code); CODE = s.length === 1 ? s[0].code : ''; }
+/* one shipment: ?s=JC-EST-KEY shows only the orders of that JC and EST */
+const SHIP = String(new URLSearchParams(location.search).get('s') || '').trim().toUpperCase();
+let SH = null;
+let CODE = SHIP || codeFromLink();
+if (!SHIP && CODE.length !== 9) { const s = Object.values(store.get()).filter(v => v && v.code); CODE = s.length === 1 ? s[0].code : ''; }
 
 /* ---------- couriers and dates ---------- */
 function courier(n){
@@ -125,6 +129,7 @@ function stTxt(o){
   if (o.pr) return [({Rescheduled:'Delivery rescheduled',Undelivered:'Delivery attempt failed',Untrackable:'Being checked'})[o.pr] || o.pr,'s-att'];
   if (o.st === 'ofd') return ['Out for delivery','s-ofd'];
   if (o.st === 'transit') return ['In transit','s-transit'];
+  if (o.nd) return ['Not dispatched yet','s-ofd'];
   return ['Waiting for pickup','s-booked'];
 }
 function lastEv(o){ return (o.ev || []).filter(e => e.t && !e.nt && e.at).sort((a, b) => b.at - a.at)[0]; }
@@ -140,18 +145,18 @@ const keyOf = o => o.id;
 /* ---------- data ---------- */
 let CO = null, ORD = [], V = '', AT = 0, FILTER = 'all', Q = '', SEL = '';
 const OKEY = c => 'boxup.track.c.' + c;
-function loadCache(){ try { const c = JSON.parse(localStorage.getItem(OKEY(CODE)) || 'null'); if (c && c.orders) { CO = c.co; ORD = c.orders; V = c.v; AT = c.at; return true; } } catch(e){} return false; }
+function loadCache(){ try { const c = JSON.parse(localStorage.getItem(OKEY(CODE)) || 'null'); if (c && c.orders) { CO = c.co; SH = c.sh || null; ORD = c.orders; V = c.v; AT = c.at; return true; } } catch(e){} return false; }
 let busy = false;
 async function refresh(force){
   if (busy) return; busy = true;
   try {
-    const d = await api({ op:'orders', code:CODE, since: force ? '' : V }, 90000);
+    const d = await api(Object.assign({ op:'orders', since: force ? '' : V }, SHIP ? { ship:SHIP } : { code:CODE }), 90000);
     if (!d || !d.ok) { if ((d && d.signout) || !CO) gate(d && d.signout ? 'This link is no longer active. Please ask BoxUp for the new link.' : 'This link is not right. Please check it with BoxUp.'); return; }
     AT = Date.now();
     if (!d.same) {
-      CO = d.company || CO; ORD = d.orders || []; V = d.v;
-      const s = store.get(); s[CO.key] = { code:CODE, name:CO.name, at:Date.now() }; store.set(s);
-      try { localStorage.setItem(OKEY(CODE), JSON.stringify({ co:CO, orders:ORD, v:V, at:AT })); } catch(e){}
+      CO = d.company || CO; SH = d.ship || null; ORD = d.orders || []; V = d.v;
+      if (!SHIP) { const s = store.get(); s[CO.key] = { code:CODE, name:CO.name, at:Date.now() }; store.set(s); }
+      try { localStorage.setItem(OKEY(CODE), JSON.stringify({ co:CO, sh:SH, orders:ORD, v:V, at:AT })); } catch(e){}
       render();
     } else stamp();
   } catch(e) { if (!CO) gate('Could not reach BoxUp. Check the internet and open the link again.'); else if (force) toast('Could not reach BoxUp. Check the internet and try again.'); }
@@ -174,7 +179,7 @@ function render(){
   if (!$('#kp')) {
     $('#app').innerHTML = `<div class="nav"><img src="${LOGO}" alt="BoxUp Luxury Gifting"><span class="x">×</span><span class="co" id="co"></span><span class="sp"></span><span class="upd" id="upd"></span>
       <button class="btn ic" id="rf" title="Refresh">↻</button><button class="btn p" id="dl">⬇<span class="t"> Download report</span></button></div>
-      <div class="wrap"><div class="kp" id="kp"></div><div class="bar" id="bar"></div>
+      <div class="wrap"><div class="shp" id="shp" hidden></div><div class="kp" id="kp"></div><div class="bar" id="bar"></div>
       <div class="main"><div class="card"><div class="tool"><input id="q" placeholder="🔍  Search name, city, order ID or AWB" autocomplete="off"><span id="ft"></span></div>
       <div class="tw"><table><thead><tr><th>ORDER ID</th><th>RECIPIENT</th><th class="hm">CITY</th><th class="hm">COURIER · AWB</th><th>STATUS</th><th>EXPECTED BY</th><th class="hm">LAST UPDATE</th></tr></thead><tbody id="tb"></tbody></table></div><div class="foot" id="fo"></div></div>
       <div class="card det" id="det" data-open="0"></div></div></div>`;
@@ -186,6 +191,7 @@ function render(){
     $('#tb').onclick = e => { const r = e.target.closest('tr[data-k]'); if (r) { SEL = r.dataset.k; table(); detail(true); } };
   }
   $('#co').textContent = CO.name;
+  $('#shp').hidden = !SH; if (SH) $('#shp').innerHTML = `<b>${esc([SH.jc, SH.est].filter(String).join(' · '))}</b>${SH.q ? `<span>${Math.min(SH.n, SH.q)} of ${SH.q} dispatched</span>` : ''}`;
   cards(); table(); stamp();
 }
 function counts(){ const c = { all: ORD.length, delivered:0, ofd:0, transit:0, att:0, booked:0 }; ORD.forEach(o => { c[grp(o)]++; if (o.st === 'booked' && !att(o)) c.booked++; }); return c; }
@@ -256,7 +262,7 @@ function report(){
 }
 
 /* ---------- start ---------- */
-if (CODE.length !== 9) gate();
+if (!SHIP && CODE.length !== 9) gate();
 else { if (loadCache()) render(); refresh(!ORD.length); }
 </script>
 </body>
